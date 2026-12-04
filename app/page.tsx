@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import ChatWidget from '@/components/ChatWidget';
 
 export default function Home() {
@@ -157,7 +158,16 @@ export default function Home() {
         </section>
       </main>
 
-      {/* 4. إدراج المساعد الذكي (ChatWidget) في الصفحة */}
+      {/* 4. رابط المراجع الأكاديمية (أسفل يسار الشاشة) */}
+      <Link
+        href="/references"
+        dir="ltr"
+        className="fixed bottom-5 left-5 z-30 rounded-full border border-emerald-200 bg-white/95 px-4 py-2 text-xs font-bold text-emerald-800 shadow-md backdrop-blur-sm transition hover:bg-emerald-700 hover:text-white"
+      >
+        References
+      </Link>
+
+      {/* 5. إدراج المساعد الذكي (ChatWidget) في الصفحة */}
       <ChatWidget />
 
     </div>
