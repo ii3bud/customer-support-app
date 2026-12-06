@@ -79,7 +79,20 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
 
     try {
       if (isSigningUp) {
-        // 1. إنشاء حساب جديد في Supabase Auth
+        // 1. فحص تكرار رقم الهوية قبل إنشاء أي حساب في نظام الدخول
+        const { data: idExists, error: checkError } = await supabase.rpc(
+          'check_national_id_exists',
+          { p_national_id: sanitizedId }
+        );
+
+        if (checkError) throw checkError;
+
+        if (idExists) {
+          setErrorMsg('رقم الهوية / الإقامة مسجّل مسبقاً لحساب آخر.');
+          return;
+        }
+
+        // 2. إنشاء حساب جديد في Supabase Auth
         const { data: authData, error: signUpError } = await supabase.auth.signUp({
           email: sanitizedEmail,
           password,
@@ -94,7 +107,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
         if (signUpError) throw signUpError;
 
         if (authData.user) {
-          // 2. حفظ ملف المريض في جدول patient_profiles باستخدام upsert لضمان التحديث أو الإدراج
+          // 3. حفظ ملف المريض في جدول patient_profiles
           const { error: profileError } = await supabase
             .from('patient_profiles')
             .upsert(
@@ -110,7 +123,8 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
             );
 
           if (profileError) {
-            throw new Error(`تم إنشاء الحساب ولكن تعذر حفظ بيانات الملف الطبي: ${profileError.message}`);
+            await supabase.auth.signOut();
+            throw new Error(profileError.message);
           }
 
           onSuccess(authData.user);
