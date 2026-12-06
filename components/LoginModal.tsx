@@ -9,6 +9,35 @@ interface LoginModalProps {
   onSuccess: (user: any) => void;
 }
 
+const cleanEmail = (value: string) =>
+  value.replace(/[\s\u200B-\u200F\u202A-\u202E\uFEFF]/g, '').toLowerCase();
+
+const cleanDigits = (value: string) =>
+  value
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .replace(/\D/g, '')
+    .slice(0, 10);
+
+const translateAuthError = (msg: string) => {
+  const lower = (msg || '').toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+  }
+  if (lower.includes('user already registered')) {
+    return 'هذا البريد الإلكتروني مسجّل مسبقاً، يمكنك تسجيل الدخول مباشرة.';
+  }
+  if (lower.includes('email rate limit exceeded')) {
+    return 'تم تجاوز الحد المسموح لرسائل التحقق مؤقتاً، يرجى المحاولة لاحقاً.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'كلمة المرور يجب أن تتكون من 6 خانات على الأقل.';
+  }
+  if (lower.includes('invalid email')) {
+    return 'يرجى إدخال بريد إلكتروني بصيغة صحيحة.';
+  }
+  return msg || 'حدث خطأ أثناء عملية الدخول.';
+};
+
 export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -22,32 +51,64 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setErrorMsg('');
+
+    const sanitizedEmail = cleanEmail(email);
+    const sanitizedId = cleanDigits(nationalId);
+
+    // التحقق من المدخلات قبل الإرسال
+    if (isSigningUp) {
+      if (fullName.trim().length < 3) {
+        setErrorMsg('يرجى إدخال الاسم الكامل بشكل صحيح.');
+        return;
+      }
+      if (sanitizedId.length !== 10) {
+        setErrorMsg('رقم الهوية / الإقامة يجب أن يتكون من 10 أرقام.');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg('كلمة المرور يجب أن تتكون من 6 خانات على الأقل.');
+        return;
+      }
+    }
+
+    setLoading(true);
 
     try {
       if (isSigningUp) {
         // 1. إنشاء حساب جديد في Supabase Auth
         const { data: authData, error: signUpError } = await supabase.auth.signUp({
-          email,
+          email: sanitizedEmail,
           password,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              national_id: sanitizedId,
+            },
+          },
         });
 
         if (signUpError) throw signUpError;
 
         if (authData.user) {
-          // 2. إضافة ملف المريض إلى جدول patient_profiles
+          // 2. حفظ ملف المريض في جدول patient_profiles باستخدام upsert لضمان التحديث أو الإدراج
           const { error: profileError } = await supabase
             .from('patient_profiles')
-            .insert([
-              {
-                id: authData.user.id,
-                full_name: fullName,
-                national_id: nationalId,
-              },
-            ]);
+            .upsert(
+              [
+                {
+                  id: authData.user.id,
+                  full_name: fullName.trim(),
+                  national_id: sanitizedId,
+                  insurance_provider: 'لا يوجد',
+                },
+              ],
+              { onConflict: 'id' }
+            );
 
-          if (profileError) console.error('Error creating profile:', profileError);
+          if (profileError) {
+            throw new Error(`تم إنشاء الحساب ولكن تعذر حفظ بيانات الملف الطبي: ${profileError.message}`);
+          }
 
           onSuccess(authData.user);
           onClose();
@@ -55,7 +116,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
       } else {
         // تسجيل الدخول لحساب موجود
         const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
-          email,
+          email: sanitizedEmail,
           password,
         });
 
@@ -67,7 +128,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
         }
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'حدث خطأ أثناء عملية الدخول');
+      setErrorMsg(translateAuthError(err.message));
     } finally {
       setLoading(false);
     }
@@ -84,7 +145,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
         </div>
 
         {errorMsg && (
-          <div className="bg-red-50 text-red-600 p-3 rounded-xl text-xs mb-4">
+          <div className="bg-red-50 text-red-600 p-3 rounded-xl text-xs mb-4 leading-relaxed">
             {errorMsg}
           </div>
         )}
@@ -100,17 +161,20 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   className="w-full border border-gray-300 rounded-xl p-2.5 text-sm focus:outline-none focus:border-blue-600"
-                  placeholder="مثال: عبدالله عمر"
+                  placeholder="مثال: عبدالله عمر الطرباق"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">رقم الهوية / الإقامة</label>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">رقم الهوية / الإقامة (10 أرقام)</label>
                 <input
                   type="text"
+                  dir="ltr"
+                  inputMode="numeric"
+                  maxLength={10}
                   required
                   value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value)}
-                  className="w-full border border-gray-300 rounded-xl p-2.5 text-sm focus:outline-none focus:border-blue-600"
+                  onChange={(e) => setNationalId(cleanDigits(e.target.value))}
+                  className="w-full border border-gray-300 rounded-xl p-2.5 text-sm text-left focus:outline-none focus:border-blue-600"
                   placeholder="10xxxxxxxx"
                 />
               </div>
@@ -121,22 +185,27 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
             <label className="block text-xs font-semibold text-gray-700 mb-1">البريد الإلكتروني</label>
             <input
               type="email"
+              dir="ltr"
               required
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full border border-gray-300 rounded-xl p-2.5 text-sm focus:outline-none focus:border-blue-600"
+              onChange={(e) => setEmail(cleanEmail(e.target.value))}
+              className="w-full border border-gray-300 rounded-xl p-2.5 text-sm text-left focus:outline-none focus:border-blue-600"
               placeholder="patient@example.com"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">كلمة المرور</label>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              كلمة المرور {isSigningUp && <span className="text-gray-400 font-normal">(6 خانات على الأقل)</span>}
+            </label>
             <input
               type="password"
+              dir="ltr"
+              minLength={6}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full border border-gray-300 rounded-xl p-2.5 text-sm focus:outline-none focus:border-blue-600"
+              className="w-full border border-gray-300 rounded-xl p-2.5 text-sm text-left focus:outline-none focus:border-blue-600"
               placeholder="••••••••"
             />
           </div>
@@ -153,7 +222,10 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
         <div className="mt-4 text-center">
           <button
             type="button"
-            onClick={() => setIsSigningUp(!isSigningUp)}
+            onClick={() => {
+              setIsSigningUp(!isSigningUp);
+              setErrorMsg('');
+            }}
             className="text-xs text-blue-600 hover:underline font-semibold"
           >
             {isSigningUp ? 'لديك حساب بالفعل؟ سجل دخولك' : 'ليس لديك حساب؟ أنشئ ملفاً جديداً'}
