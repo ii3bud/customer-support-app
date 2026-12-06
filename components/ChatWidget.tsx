@@ -49,12 +49,37 @@ export default function ChatWidget() {
   const [messages, setMessages] = useState<Message[]>([
     {
       sender: 'agent',
-      text: 'يا هلا ومرحبا بك! أنا مساعدك الذكي في مجموعة حبيب الطبية. آمرني، كيف أقدر أخدمك اليوم؟ تقدر تضغط زر المايك 🎙️ وتطلب مني مباشرة مثلاً: "أبغى صرف دواء كذا" أو "احجز لي موعد عند دكتور خالد".',
+      text: 'يا هلا ومرحبا بك! أنا مساعدك الذكي في مجموعة حبيب الطبية. آمرني، كيف أقدر أخدمك اليوم؟ تقدر تضغط زر المايك 🎙️ وتطلب مني مباشرة مثلاً: "أبغى صرف دواء كذا" أو "احجز لي موعد عند دكتور خالد".\n\nللاستفادة من جميع الخدمات، فضلاً سجّل دخولك أولاً.',
     },
   ]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+
+  // دالة إرسال إشعار البريد الإلكتروني الفعلي عبر API
+  const sendEmailNotification = async (
+    subject: string,
+    title: string,
+    details: string,
+    orderNumber: number
+  ) => {
+    if (!user?.email) return;
+    try {
+      await fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: user.email,
+          subject,
+          title,
+          details,
+          orderNumber,
+        }),
+      });
+    } catch (err) {
+      console.error('Failed to send email:', err);
+    }
+  };
 
   useEffect(() => {
     setIsMounted(true);
@@ -75,8 +100,8 @@ export default function ChatWidget() {
       if (SpeechRecognition) {
         const recognition = new SpeechRecognition();
         recognition.lang = 'ar-SA';
-        recognition.continuous = false; // يتوقف تلقائياً بمجرد انتهاء المستخدم من جملته
-        recognition.interimResults = true; // يعرض الكلام لحظياً أثناء التحدث
+        recognition.continuous = false;
+        recognition.interimResults = true;
 
         recognition.onstart = () => {
           setIsListening(true);
@@ -115,7 +140,6 @@ export default function ChatWidget() {
     return null;
   }
 
-  // تشغيل أو إيقاف التسجيل الصوتي
   const toggleListening = () => {
     if (!recognitionRef.current) {
       alert('متصفحك الحالي لا يدعم ميزة الإملاء الصوتي. يرجى استخدام متصفح Google Chrome أو Edge.');
@@ -134,7 +158,6 @@ export default function ChatWidget() {
     }
   };
 
-  // التحقق الذكي من تطابق كلام العميل مع عنصر في قاعدة البيانات
   const isEntityMentioned = (userQuery: string, dbItemName: string) => {
     const normQuery = normalizeText(userQuery);
     const normItem = normalizeText(dbItemName);
@@ -260,11 +283,18 @@ export default function ChatWidget() {
 
         if (error) throw error;
 
+        await sendEmailNotification(
+          `تأكيد حجز موعد جديد (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم تأكيد حجز موعدك الجديد بنجاح',
+          `الطبيب: ${doctorName}\nالعيادة: ${clinicName}\nموعد الزيارة: ${displayDate}`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم حجز موعدك الجديد وتسجيله في النظام بنجاح برقم مرجعي (#${orderNumber})!\n\n• الطبيب: ${doctorName}\n• العيادة: ${clinicName}\n• موعد الزيارة: ${displayDate}\n\nتم إرسال إشعار التأكيد لبريدك الإلكتروني وجوالك المسجل.`,
+            text: `تم حجز موعدك الجديد وتسجيله في النظام بنجاح برقم مرجعي (#${orderNumber})!\n\n• الطبيب: ${doctorName}\n• العيادة: ${clinicName}\n• موعد الزيارة: ${displayDate}\n\nتم إرسال إشعار التأكيد إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'reschedule_init') {
@@ -311,11 +341,18 @@ export default function ChatWidget() {
 
         if (error) throw error;
 
+        await sendEmailNotification(
+          `تأكيد تعديل موعد (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم تحديث موعدك بنجاح',
+          `الطبيب: ${doctorName}\nالعيادة: ${clinicName}\nالموعد الجديد: ${displayDate}`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم تعديل موعدك وتحديثه في قاعدة البيانات بنجاح برقم مرجعي (#${orderNumber})!\n• الطبيب: ${doctorName}\n• العيادة: ${clinicName}\n• الموعد الجديد: ${displayDate}`,
+            text: `تم تعديل موعدك وتحديثه في قاعدة البيانات بنجاح برقم مرجعي (#${orderNumber})!\n• الطبيب: ${doctorName}\n• العيادة: ${clinicName}\n• الموعد الجديد: ${displayDate}\n\nتم إرسال إشعار التعديل إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'cancel_appt') {
@@ -326,53 +363,95 @@ export default function ChatWidget() {
 
         if (error) throw error;
 
+        await sendEmailNotification(
+          `تأكيد إلغاء موعد (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم إلغاء موعدك بناءً على طلبك',
+          `الطبيب: ${option.payload.doctor_name}\nالعيادة: ${option.payload.clinic_name}\nالحالة: ملغي`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم تأكيد إلغاء موعدك مع ${option.payload.doctor_name} في النظام برقم مرجعي (#${orderNumber}).`,
+            text: `تم تأكيد إلغاء موعدك مع ${option.payload.doctor_name} في النظام برقم مرجعي (#${orderNumber})، وتم إرسال إشعار الإلغاء إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'refill_single') {
+        await sendEmailNotification(
+          `طلب إعادة صرف دواء (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم استلام طلب إعادة صرف الوصفة الطبية',
+          `الدواء: ${option.payload.medication_name}\nالجرعة: ${option.payload.dosage || 'حسب الوصفة'}\nالحالة: تم التحويل للصيدلية للتجهيز`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم إرسال طلب إعادة صرف الدواء (${option.payload.medication_name}) للصيدلية بنجاح برقم مرجعي (#${orderNumber}).\nيمكنك الاستلام من الصيدلية، كما تم إشعارك عبر البريد الإلكتروني ورقم الجوال.`,
+            text: `تم إرسال طلب إعادة صرف الدواء (${option.payload.medication_name}) للصيدلية بنجاح برقم مرجعي (#${orderNumber}).\nيمكنك الاستلام من الصيدلية، كما تم إرسال إشعار التأكيد إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'refill_all') {
         const names = option.payload.map((p: any) => p.medication_name).join('، ');
+        await sendEmailNotification(
+          `طلب إعادة صرف كافة الوصفات (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم استلام طلب إعادة صرف جميع الوصفات الطبية',
+          `الأدوية: ${names}\nالحالة: تم التحويل للصيدلية للتجهيز`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم إرسال طلب إعادة صرف كافة الوصفات (${names}) للصيدلية برقم مرجعي (#${orderNumber}).\nيمكنك الاستلام من الصيدلية، كما تم إشعارك عبر البريد الإلكتروني ورقم الجوال.`,
+            text: `تم إرسال طلب إعادة صرف كافة الوصفات (${names}) للصيدلية برقم مرجعي (#${orderNumber}).\nيمكنك الاستلام من الصيدلية، كما تم إرسال إشعار التأكيد إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'send_single_report') {
+        await sendEmailNotification(
+          `نسخة مصدقة: ${option.payload.report_type} (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم إصدار وثيقتك الطبية بنجاح',
+          `نوع الوثيقة: ${option.payload.report_type}\nتاريخ الإصدار: ${option.payload.issue_date}\nالطبيب المعالج: ${option.payload.doctor_name}`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم إصدار وإرسال نسخة مصدقة من (${option.payload.report_type} - بتاريخ ${option.payload.issue_date}) برقم مرجعي (#${orderNumber}) إلى بريدك الإلكتروني ورقم جوالك المسجل.`,
+            text: `تم إصدار وإرسال نسخة مصدقة من (${option.payload.report_type} - بتاريخ ${option.payload.issue_date}) برقم مرجعي (#${orderNumber}) إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'send_all_reports') {
         const types = option.payload.map((r: any) => r.report_type).join('، ');
+        await sendEmailNotification(
+          `كافة التقارير والإجازات الطبية (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تم إصدار كافة التقارير والإجازات الطبية',
+          `الوثائق المرفقة: ${types}`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم إصدار وإرسال كافة التقارير والإجازات الطبية (${types}) برقم مرجعي (#${orderNumber}) إلى بريدك الإلكتروني ورقم جوالك المسجل.`,
+            text: `تم إصدار وإرسال كافة التقارير والإجازات الطبية (${types}) برقم مرجعي (#${orderNumber}) إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       } else if (option.type === 'send_labs') {
+        await sendEmailNotification(
+          `تقرير نتائج التحاليل والأشعة (#${orderNumber}) - مجموعة حبيب الطبية`,
+          'تقرير نتائج المختبر والأشعة التفصيلي',
+          `تم تجهيز وإصدار تقرير نتائج التحاليل والفحوصات الطبية المسجلة في ملفك الطبي.`,
+          orderNumber
+        );
+
         setMessages((prev) => [
           ...prev,
           {
             sender: 'agent',
-            text: `تم تجهيز تقرير التحاليل والأشعة برقم مرجعي (#${orderNumber}) وإرساله لبريدك الإلكتروني ورقم جوالك المسجل.`,
+            text: `تم تجهيز تقرير التحاليل والأشعة برقم مرجعي (#${orderNumber}) وإرساله إلى بريدك الإلكتروني المسجل (${user.email}).`,
           },
         ]);
       }
@@ -389,7 +468,6 @@ export default function ChatWidget() {
   const handleSend = async () => {
     if (!input.trim() || loading) return;
 
-    // إيقاف المايك إذا كان يعمل عند الضغط على إرسال
     if (isListening && recognitionRef.current) {
       recognitionRef.current.stop();
       setIsListening(false);
@@ -443,11 +521,18 @@ export default function ChatWidget() {
       if (isPrescriptionIntent) {
         if (prescriptions && prescriptions.length > 0) {
           if (matchedMed) {
+            await sendEmailNotification(
+              `طلب إعادة صرف دواء (#${orderNumber}) - مجموعة حبيب الطبية`,
+              'تم اعتماد طلب إعادة صرف الدواء',
+              `الدواء: ${matchedMed.medication_name}\nالجرعة: ${matchedMed.dosage}\nالحالة: جاهز للتجهيز في الصيدلية`,
+              orderNumber
+            );
+
             setMessages((prev) => [
               ...prev,
               {
                 sender: 'agent',
-                text: `أبشر! تعرفت على طلبك لدواء (${matchedMed.medication_name} - ${matchedMed.dosage}) من سجلك الطبي.\n\n✅ تم اعتماد وإرسال طلب إعادة صرف الدواء إلى الصيدلية مباشرة برقم مرجعي (#${orderNumber})!\nيمكنك استلامه من صيدلية المستشفى، وتم إشعارك عبر البريد الإلكتروني ورقم الجوال.`,
+                text: `أبشر! تعرفت على طلبك لدواء (${matchedMed.medication_name} - ${matchedMed.dosage}) من سجلك الطبي.\n\n✅ تم اعتماد وإرسال طلب إعادة صرف الدواء إلى الصيدلية مباشرة برقم مرجعي (#${orderNumber})!\nيمكنك استلامه من صيدلية المستشفى، وتم إرسال إشعار التأكيد إلى بريدك الإلكتروني المسجل (${user.email}).`,
               },
             ]);
             setLoading(false);
@@ -459,11 +544,18 @@ export default function ChatWidget() {
             (normQuery.includes('صرف') || normQuery.includes('تجديد') || normQuery.includes('ابغى') || normQuery.includes('ابي'))
           ) {
             const names = prescriptions.map((p) => p.medication_name).join('، ');
+            await sendEmailNotification(
+              `طلب إعادة صرف كافة الأدوية (#${orderNumber}) - مجموعة حبيب الطبية`,
+              'تم اعتماد طلب إعادة صرف جميع الأدوية',
+              `الأدوية: ${names}\nالحالة: تم التحويل للصيدلية للتجهيز`,
+              orderNumber
+            );
+
             setMessages((prev) => [
               ...prev,
               {
                 sender: 'agent',
-                text: `أبشر! تم اعتماد وإرسال طلب إعادة صرف كافة أدويتك المسجلة (${names}) إلى الصيدلية مباشرة برقم مرجعي (#${orderNumber})!`,
+                text: `أبشر! تم اعتماد وإرسال طلب إعادة صرف كافة أدويتك المسجلة (${names}) إلى الصيدلية مباشرة برقم مرجعي (#${orderNumber})، وتم إرسال إشعار التأكيد إلى بريدك الإلكتروني المسجل (${user.email})!`,
               },
             ]);
             setLoading(false);
@@ -551,11 +643,18 @@ export default function ChatWidget() {
               normQuery.includes('اصدار') ||
               wantsSickLeaveOnly)
           ) {
+            await sendEmailNotification(
+              `إصدار وثيقة: ${matchedReport.report_type} (#${orderNumber}) - مجموعة حبيب الطبية`,
+              'تم إصدار وثيقتك الطبية المصدقة',
+              `نوع الوثيقة: ${matchedReport.report_type}\nتاريخ الإصدار: ${matchedReport.issue_date}\nالطبيب المعالج: ${matchedReport.doctor_name}`,
+              orderNumber
+            );
+
             setMessages((prev) => [
               ...prev,
               {
                 sender: 'agent',
-                text: `أبشر! وجدت الوثيقة المطلوبة في ملفك (${matchedReport.report_type} - بتاريخ ${matchedReport.issue_date} من ${matchedReport.doctor_name}).\n\n✅ تم إصدار نسخة مصدقة (PDF) وإرسالها فوراً إلى بريدك الإلكتروني ورقم جوالك برقم مرجعي (#${orderNumber})!\n\nوإذا كنت ترغب باستعراض بقية تقاريرك، يمكنك الضغط أدناه:`,
+                text: `أبشر! وجدت الوثيقة المطلوبة في ملفك (${matchedReport.report_type} - بتاريخ ${matchedReport.issue_date} من ${matchedReport.doctor_name}).\n\n✅ تم إصدار نسخة مصدقة وإرسالها فوراً إلى بريدك الإلكتروني المسجل (${user.email}) برقم مرجعي (#${orderNumber})!\n\nوإذا كنت ترغب باستعراض بقية تقاريرك، يمكنك الضغط أدناه:`,
                 options: [
                   {
                     label: '📦 إرسال جميع التقارير والإجازات الأخرى معاً',
@@ -581,7 +680,7 @@ export default function ChatWidget() {
 
           if (reports.length > 1) {
             options.push({
-              label: '📦 إرسال جميع التقارير والإجازات معاً (PDF)',
+              label: '📦 إرسال جميع التقارير والإجازات معاً',
               type: 'send_all_reports',
               payload: reports,
             });
@@ -693,11 +792,18 @@ export default function ChatWidget() {
               .update({ status: 'ملغي' })
               .eq('id', targetAppt.id);
 
+            await sendEmailNotification(
+              `تأكيد إلغاء موعد (#${orderNumber}) - مجموعة حبيب الطبية`,
+              'تم إلغاء موعدك بناءً على طلبك',
+              `الطبيب: ${targetAppt.doctor_name}\nالعيادة: ${targetAppt.clinic_name}\nالحالة: ملغي`,
+              orderNumber
+            );
+
             setMessages((prev) => [
               ...prev,
               {
                 sender: 'agent',
-                text: `تم تنفيذ طلبك فوراً! ألغينا موعدك مع ${targetAppt.doctor_name} (${targetAppt.clinic_name}) في قاعدة البيانات برقم مرجعي (#${orderNumber}).`,
+                text: `تم تنفيذ طلبك فوراً! ألغينا موعدك مع ${targetAppt.doctor_name} (${targetAppt.clinic_name}) في قاعدة البيانات برقم مرجعي (#${orderNumber})، وتم إرسال إشعار الإلغاء إلى بريدك الإلكتروني المسجل (${user.email}).`,
               },
             ]);
             setLoading(false);
@@ -820,7 +926,7 @@ export default function ChatWidget() {
             {
               sender: 'agent',
               text: `إليك نتائج التحاليل والفحوصات والأشعة في ملفك:\n${labList}`,
-              options: [{ label: '📄 إرسال التقرير التفصيلي لبريدي وجوالي', type: 'send_labs' }],
+              options: [{ label: '📄 إرسال التقرير التفصيلي لبريدي الإلكتروني', type: 'send_labs' }],
             },
           ]);
         } else {
@@ -999,6 +1105,20 @@ export default function ChatWidget() {
               )}
               <div ref={messagesEndRef} />
             </div>
+
+            {/* تنبيه تسجيل الدخول للزوار */}
+            {!user && (
+              <div className="px-3 py-2 bg-amber-50 border-t border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900">
+                <span>للاستفادة من الخدمات، فضلاً سجّل دخولك أولاً.</span>
+                <button
+                  type="button"
+                  onClick={() => setIsLoginModalOpen(true)}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg font-bold shrink-0 transition-colors"
+                >
+                  تسجيل الدخول
+                </button>
+              </div>
+            )}
 
             {/* Input & Voice Button */}
             <div className="p-3 border-t border-gray-200 bg-white flex items-center gap-1.5">
