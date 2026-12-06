@@ -20,6 +20,9 @@ const cleanDigits = (value: string) =>
 
 const translateAuthError = (msg: string) => {
   const lower = (msg || '').toLowerCase();
+  if (lower.includes('patient_profiles_national_id_key') || lower.includes('duplicate key')) {
+    return 'رقم الهوية / الإقامة مسجّل مسبقاً لحساب آخر.';
+  }
   if (lower.includes('invalid login credentials')) {
     return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
   }
